@@ -1,0 +1,12 @@
+\begin{tabular}{l rrrr r}
+\toprule
+ & \multicolumn{4}{c}{CPI at memory latency (cycles)} & slope \\
+\cmidrule(lr){2-5}
+Benchmark, hierarchy & 25 & 50 & 100 & 200 & (CPI per 100 cycles) \\
+\midrule
+compress95, with L2 & 0.5880 & 0.6050 & 0.6389 & 0.7068 & 0.068 \\
+compress95, without L2 & 0.7841 & 1.0030 & 1.4410 & 2.3168 & 0.876 \\
+go, with L2 & 1.1121 & 1.1464 & 1.2155 & 1.3540 & 0.138 \\
+go, without L2 & 3.1284 & 5.2033 & 9.3594 & 17.6753 & 8.313 \\
+\bottomrule
+\end{tabular}

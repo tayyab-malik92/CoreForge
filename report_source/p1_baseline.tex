@@ -1,0 +1,19 @@
+\begin{tabular}{lrr}
+\toprule
+Statistic & compress95 & go \\
+\midrule
+Instructions committed (\texttt{sim\_num\_insn}) & 80{,}432{,}477 & 548{,}130{,}686 \\
+Cycles (\texttt{sim\_cycle}) & 46{,}912{,}553 & 623{,}548{,}134 \\
+IPC (\texttt{sim\_IPC}) & 1.7145 & 0.8791 \\
+CPI (\texttt{sim\_CPI}) & 0.5833 & 1.1376 \\
+\midrule
+Loads (\texttt{sim\_num\_loads} / insn) & 21.28\% & 21.12\% \\
+Stores (\texttt{sim\_num\_stores} / insn) & 14.48\% & 7.55\% \\
+Branches (\texttt{sim\_num\_branches} / insn) & 17.85\% & 14.65\% \\
+\midrule
+\texttt{il1.miss\_rate} & 0.0001 & 0.0669 \\
+\texttt{dl1.miss\_rate} & 0.0470 & 0.0096 \\
+\texttt{ul2.miss\_rate} & 0.0990 & 0.0118 \\
+\texttt{bpred\_bimod.bpred\_dir\_rate} & 0.8992 & 0.8002 \\
+\bottomrule
+\end{tabular}

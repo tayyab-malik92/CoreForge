@@ -1,0 +1,12 @@
+\begin{tabular}{ll rrr rrr}
+\toprule
+ & & \multicolumn{3}{c}{compress95} & \multicolumn{3}{c}{go} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+Capacity & \texttt{-cache:dl1} & miss rate & IPC & CPI & miss rate & IPC & CPI \\
+\midrule
+1 KB & \texttt{dl1:8:32:4:l} & 9.45\% & 1.6009 & 0.6246 & 26.41\% & 0.8050 & 1.2422 \\
+4 KB & \texttt{dl1:32:32:4:l} & 6.99\% & 1.6547 & 0.6044 & 8.10\% & 0.8732 & 1.1452 \\
+16 KB & \texttt{dl1:128:32:4:l} & 4.70\% & 1.7145 & 0.5833 & 0.94\% & 0.9070 & 1.1025 \\
+64 KB & \texttt{dl1:512:32:4:l} & 2.68\% & 1.7753 & 0.5633 & 0.17\% & 0.9206 & 1.0862 \\
+\bottomrule
+\end{tabular}

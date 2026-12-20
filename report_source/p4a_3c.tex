@@ -1,0 +1,17 @@
+\begin{tabular}{l r rrr rrr}
+\toprule
+ & & \multicolumn{3}{c}{misses (thousands)} & \multicolumn{3}{c}{share of all misses} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+Benchmark, capacity & total (thousands) & compulsory & capacity & conflict & compulsory & capacity & conflict \\
+\midrule
+compress95, 1 KB & 2814.7 & 20.3 & 2634.3 & 160.2 & 0.7\% & 93.6\% & 5.7\% \\
+compress95, 4 KB & 2079.9 & 20.3 & 1966.4 & 93.2 & 1.0\% & 94.5\% & 4.5\% \\
+compress95, 16 KB & 1398.2 & 20.3 & 1286.6 & 91.4 & 1.5\% & 92.0\% & 6.5\% \\
+compress95, 64 KB & 795.4 & 20.3 & 743.0 & 32.1 & 2.5\% & 93.4\% & 4.0\% \\
+\midrule
+go, 1 KB & 8196.2 & 11.6 & 7898.7 & 285.9 & 0.1\% & 96.4\% & 3.5\% \\
+go, 4 KB & 2481.3 & 11.6 & 1922.2 & 547.5 & 0.5\% & 77.5\% & 22.1\% \\
+go, 16 KB & 287.1 & 11.6 & 163.8 & 111.7 & 4.0\% & 57.1\% & 38.9\% \\
+go, 64 KB & 53.2 & 11.6 & 48.7 & -7.0\textsuperscript{\dag} & 21.7\% & 91.5\% & -13.2\%\textsuperscript{\dag} \\
+\bottomrule
+\end{tabular}

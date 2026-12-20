@@ -1,0 +1,14 @@
+\begin{tabular}{l rrrr rrrr}
+\toprule
+ & \multicolumn{4}{c}{compress95} & \multicolumn{4}{c}{go} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Predictor & dir.\ rate & MPKI & IPC & IPC/perf. & dir.\ rate & MPKI & IPC & IPC/perf. \\
+\midrule
+Perfect & 100\% & 0 & 2.2347 & 1.000 & 100\% & 0 & 1.0722 & 1.000 \\
+Not-taken & 28.42\% & 127.81 & 0.8517 & 0.381 & 35.01\% & 95.90 & 0.6750 & 0.630 \\
+Bimodal 512 & 89.91\% & 18.01 & 1.7144 & 0.767 & 78.96\% & 31.05 & 0.8961 & 0.836 \\
+Bimodal 2048 & 89.92\% & 18.00 & 1.7145 & 0.767 & 80.98\% & 28.06 & 0.9070 & 0.846 \\
+2-level (GAg) & 84.03\% & 28.52 & 1.5750 & 0.705 & 72.31\% & 40.87 & 0.8588 & 0.801 \\
+Combined & 93.04\% & 12.42 & 1.8442 & 0.825 & 81.57\% & 27.20 & 0.9142 & 0.853 \\
+\bottomrule
+\end{tabular}
