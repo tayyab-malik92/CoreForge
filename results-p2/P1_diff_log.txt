@@ -1,0 +1,2 @@
+$ diff compress95.out ../Expected_Output/compress95.out
+$ diff go.out ../Expected_Output/go.out
