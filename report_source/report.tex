@@ -1,1 +1,412 @@
 
+\documentclass[10.5pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.1cm]{geometry}
+\usepackage{graphicx,booktabs,longtable,array,float,amsmath,enumitem,xcolor,fancyhdr,caption,listings}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{parskip}
+
+\graphicspath{{../graphs/}}
+\definecolor{boxbg}{HTML}{EEF4FB}
+\definecolor{boxrule}{HTML}{2A78D6}
+\definecolor{codebg}{HTML}{F5F5F3}
+\newcommand{\st}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\bench}[1]{\texttt{#1}}
+\newtcolorbox{writeup}{breakable,colback=boxbg,colframe=boxbg,boxrule=0pt,arc=1.5pt,
+  left=6pt,right=6pt,top=5pt,bottom=5pt,before skip=4pt,after skip=10pt}
+\lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{codebg},frame=single,rulecolor=\color{black!25},
+  breaklines=true,columns=fullflexible,keepspaces=true,xleftmargin=2pt,xrightmargin=2pt,aboveskip=6pt,belowskip=6pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Computer Architecture --- BCS-5F}
+\fancyhead[R]{\small Group 10 --- Design-Space Exploration with sim-outorder}
+\fancyfoot[C]{\small\thepage}
+\setlength{\headheight}{14pt}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\emergencystretch}{3em}\tolerance=2000
+\newcommand{\fig}[2][0.86]{\begin{center}\includegraphics[width=#1\linewidth]{#2}\end{center}}
+\newcommand{\q}[1]{\par\medskip\noindent\textbf{#1}\ }
+
+\newcommand{\MemberA}{Abdullah Khan --- 24L-0772}
+\newcommand{\MemberB}{Muhammad Tayyab --- 24L-0634}
+
+\begin{document}
+
+% ----------------------------------------------------------------------------- title
+\begin{center}
+{\large FAST -- National University of Computer and Emerging Sciences, Lahore}\\[2pt]
+{\large Computer Architecture --- BCS-5F (Fall 2026)}\\[10pt]
+{\LARGE\bfseries Design-Space Exploration of an Out-of-Order\\[3pt] Superscalar Processor using sim-outorder}\\[10pt]
+{\Large Project Report --- Group 10}
+\end{center}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+\textbf{Group number} & 10 \\
+\textbf{Members} & \MemberA \\
+                 & \MemberB \\
+\textbf{Assigned benchmarks} & $(10-1) \bmod 6 = 3 \;\Rightarrow\;$ Benchmark A = \bench{compress95}, Benchmark B = \bench{go} \\
+\textbf{Simulator} & SimpleScalar 3.0 \texttt{sim-outorder}, PISA target \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Summary of results}
+\begin{itemize}
+\item \textbf{Baseline.} Both programs produce the expected output. On the default machine \bench{compress95} runs at IPC 1.71 and \bench{go} at 0.88. \bench{compress95} is limited by its \emph{data} cache (DL1 miss rate 4.7\%); \bench{go} by its \emph{instruction} cache (IL1 miss rate 6.7\%) and its branches (only 80.0\% predicted correctly).
+\item \textbf{Width.} From $W=1$ to $W=8$, out-of-order IPC grows 3.4$\times$ for \bench{compress95} but only 1.9$\times$ for \bench{go}; in-order issue gains just 16\% and 31\%.
+\item \textbf{Window.} A 32-entry RUU is enough for a 4-wide machine; from 32 to 128 entries \bench{compress95} gains 1.9\% and \bench{go} 0.5\%.
+\item \textbf{Memory.} The L2 is essential: at a 200-cycle memory, removing it makes \bench{compress95} 3.3$\times$ slower and \bench{go} 13$\times$ slower, because 97\% of \bench{go}'s L1 misses are instruction misses that stop fetch.
+\item \textbf{Branches.} The combined predictor is best for both programs; the two-level GAg predictor is worse than the simple bimodal table. Each misprediction costs about 6--7.5 cycles.
+\item \textbf{Our design.} $W=8$, 64-entry RUU, 8~KB IL1 with 128-byte blocks, 4~KB 8-way DL1, 256~KB L2 with 128-byte blocks, combined predictor: \textbf{98 cost units, geometric-mean IPC 1.810}, against 1.247 for the default machine (86 units), a gain of 45.1\%.
+\end{itemize}
+
+% ----------------------------------------------------------------------------- setup
+\section{Setup and method}
+
+\textbf{Simulator.} We built SimpleScalar 3.0 under Ubuntu (WSL on Windows) from \url{https://github.com/toddmaustin/simplesim-3.0} with \texttt{make config-pisa} and \texttt{make sim-outorder}. \texttt{config-pisa} selects the PISA instruction set, because the benchmark binaries were compiled for PISA.
+
+\textbf{Build problem and fix.} The first build stopped with
+\begin{lstlisting}
+syscall.c:158:10: fatal error: termio.h: No such file or directory
+\end{lstlisting}
+Newer versions of the GNU C library no longer ship the old \texttt{termio.h} header. The simulator only uses \texttt{struct termios}, which is declared in the modern header \texttt{termios.h}, so we replaced the include and rebuilt (only compiler warnings remained):
+\begin{lstlisting}
+sed -i 's/#include <termio.h>/#include <termios.h>/' target-pisa/syscall.c
+make sim-outorder
+\end{lstlisting}
+
+\textbf{Benchmarks.} We used the little-endian PISA binaries, inputs and expected outputs from the \texttt{BenchMarks\_Little} folder of \url{https://github.com/priyankarroychowdhury3/Simplescalar}. Every run starts from inside \texttt{Input/} through \texttt{env -i}, as in the project statement:
+\begin{lstlisting}
+env -i $SIM [options] -redir:sim ../../results/compress95_<part>_<config>.txt ../Programs/compress95.ss < compress95.in > compress95.out
+env -i $SIM [options] -redir:sim ../../results/go_<part>_<config>.txt ../Programs/go.ss 50 9 2stone9.in > go.out
+\end{lstlisting}
+
+\textbf{Common settings.} Each experiment starts from the default configuration (\texttt{configs/default.cfg}, written by \texttt{-dumpconfig}) and changes only the options listed for it. Parts 2--6 add \texttt{-max:inst 100000000}. \bench{compress95} finishes after 80.4 million instructions, so it is never cut off and its default IPC is 1.7145 in every part. \bench{go} (548 million instructions) is stopped after 100 million, so its default IPC is 0.8791 for the full run of Part~1 but 0.9070 for the first 100 million instructions used in Parts 2--6.
+
+\textbf{Workflow.} One batch script, \texttt{scripts/run\_all.sh}, runs every configuration. It runs the two benchmarks of a configuration side by side on two CPU cores and skips runs whose output already exists, so it can be restarted. Each run's unedited \texttt{-redir:sim} output is saved as \texttt{results/<benchmark>\_<part>\_<config>.txt}. \texttt{scripts/extract\_stats.py} copies the statistics of all runs into \texttt{data/all\_runs.csv} (one row per run); \texttt{scripts/make\_graphs.py} draws every graph and \texttt{scripts/make\_report\_tables.py} builds every table from that file. On our machine the simulator ran about 1.9 million instructions per second (the full \bench{go} run took 4~min~55~s).
+
+\begin{table}[H]\centering\small
+\caption{Simulation runs in this report (two benchmarks per configuration).}\label{tab:runs}
+\begin{tabular}{l p{0.62\linewidth} rr}
+\toprule
+Part & What is varied & Configurations & Runs \\
+\midrule
+1 & default configuration, run to completion & 1 & 2 \\
+2 & width $W$ = 1, 2, 4, 8 $\times$ \{out-of-order, in-order\} & 8 & 16 \\
+3 & RUU size 4 to 128 \; (+1 extra for question 3c) & 6 + 1 & 14 \\
+4 & DL1 capacity, DL1 block size, memory latency with/without L2 \; (+5 extra for the 3C classification) & 16 + 5 & 42 \\
+5 & six branch predictors \; (+2 extra for question 5d) & 6 + 2 & 16 \\
+6 & candidate designs & 23 & 46 \\
+\midrule
+ & Total & 68 & 136 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Facts about the simulated machine used in our explanations.} An L1 miss that hits in the L2 costs 6 cycles (\texttt{-cache:dl2lat 6}). An L2 miss fetches a 64-byte block from memory in $18 + 7\times 2 = 32$ cycles (\texttt{-mem:lat 18 2}, 8 bytes per chunk); without an L2, a 32-byte L1 block takes $18 + 3\times 2 = 24$ cycles. Fetch restarts 3 cycles after a mispredicted branch is resolved (\texttt{-fetch:mplat 3}), and everything fetched after the branch is squashed. Fetch delivers up to $W$ instructions per cycle but stops at the first predicted-taken branch. A PISA instruction is 8 bytes, so a 32-byte I-cache block holds 4 instructions. MPKI in this report is (misses $/$ \st{sim_num_insn}) $\times$ 1000.
+
+% ----------------------------------------------------------------------------- part 1
+\section{Part 1 --- Baseline and verification}
+
+\subsection*{(a) Output verification}
+Both benchmarks were run to completion with the default configuration (no \texttt{-max:inst}). Both \texttt{diff} commands print nothing, so the outputs are identical to the reference files (log: \texttt{results/P1\_diff\_log.txt}).
+\begin{lstlisting}
+$ cd BenchMarks_Little/Input
+$ env -i $SIM -redir:sim ../../results/compress95_P1_baseline.txt ../Programs/compress95.ss < compress95.in > compress95.out
+$ env -i $SIM -redir:sim ../../results/go_P1_baseline.txt ../Programs/go.ss 50 9 2stone9.in > go.out
+$ diff compress95.out ../Expected_Output/compress95.out
+$ diff go.out ../Expected_Output/go.out
+$
+\end{lstlisting}
+
+\subsection*{(b) Baseline statistics}
+\begin{table}[H]\centering\small
+\caption{Default configuration, full run (files \texttt{compress95\_P1\_baseline.txt}, \texttt{go\_P1\_baseline.txt}).}\label{tab:p1}
+\input{tables/p1_baseline.tex}
+\end{table}
+The instruction counts agree with the project statement (about 80 million and 548 million). Per 1000 committed instructions, \bench{compress95} has 18.0 branch mispredictions, 0.16 IL1 misses, 17.4 DL1 misses and 2.6 L2 misses; \bench{go} has 29.3, 94.4, 2.9 and 1.2.
+
+\subsection*{(c) Instruction mix and predictions}
+\fig[0.8]{fig1_instruction_mix.png}
+\begin{writeup}
+\textbf{Figure 1.} Both programs load at the same rate (21.3\% and 21.1\%), but \bench{compress95} stores twice as often (14.5\% against 7.5\%) and branches more (17.9\% against 14.7\%, one branch every 5.6 instructions against 6.8). In total, 35.8\% of \bench{compress95}'s instructions access memory against 28.7\% for \bench{go}. \bench{compress95} reads text and writes compressed codes into a large hash table, so it both reads and writes data constantly; \bench{go} spends most of its time evaluating board positions in registers, which gives its large share of ``other'' (ALU) instructions, 56.7\%. The mix alone does not explain the difference in speed (IPC 1.71 against 0.88): that comes from \emph{where} each program misses, which the miss rates in Table~\ref{tab:p1} show and Parts 4--5 measure.
+\end{writeup}
+
+\textbf{Predictions.} (i) \emph{Caches:} \bench{compress95} should be more sensitive to the \emph{data} cache, since it makes more memory references and its DL1 miss rate is five times higher (4.70\% against 0.96\%; 17.4 against 2.9 misses per 1000 instructions), caused by random accesses into its hash table. But \bench{go} misses the \emph{instruction} cache on 6.7\% of fetches (94 misses per 1000 instructions) against 0.01\% for \bench{compress95}, whose code is small; so we expect \bench{go} to suffer far more when the L2 is removed. (ii) \emph{Branches:} \bench{go} should be more sensitive, because its predictor is right only 80.0\% of the time against 89.9\% (29.3 against 18.0 mispredictions per 1000 instructions). These predictions are checked in Parts 4(e) and 5.
+
+% ----------------------------------------------------------------------------- part 2
+\section{Part 2 --- Superscalar width and in-order vs.\ out-of-order issue}
+
+All 16 runs use \texttt{-ruu:size 64 -lsq:size 32}; for width $W$ we set \texttt{-fetch:ifqsize}, \texttt{-decode:width}, \texttt{-issue:width}, \texttt{-commit:width} and \texttt{-res:ialu} to $W$ and \texttt{-res:memport} to 1, 1, 2, 4. In-order runs add \texttt{-issue:inorder true}. Files: \texttt{<bench>\_P2\_w<W>\_ooo.txt} and \texttt{<bench>\_P2\_w<W>\_inorder.txt}.
+
+\begin{table}[H]\centering\small
+\caption{IPC and out-of-order speedup (cycles in-order / cycles out-of-order) for each width.}\label{tab:p2}
+\input{tables/p2_width.tex}
+\end{table}
+
+\fig{fig2_ipc_vs_width.png}
+\begin{writeup}
+\textbf{Figure 2.} Out-of-order IPC grows with width but far less than in proportion: from $W=1$ to $W=8$ \bench{compress95} goes from 0.68 to 2.28 (3.4$\times$) and \bench{go} from 0.55 to 1.05 (1.9$\times$). In-order issue hardly moves: \bench{compress95} goes from 0.67 to 0.78 and is completely flat from $W=4$ to $W=8$ (0.7792 against 0.7797); \bench{go} goes from 0.52 to 0.68. With \texttt{-issue:inorder true} the simulator lets no instruction enter the RUU until the one before it has its operands ready, so one waiting instruction blocks everything behind it; the in-order RUU holds only 1.7--2.9 instructions on average, against 22--31 for \bench{compress95} out of order. \bench{go} flattens early even out of order because its front end cannot deliver instructions: it has about 87 IL1 misses and 28 mispredictions per 1000 instructions, and its 64-entry RUU holds only 6--12 instructions on average. Width pays only with out-of-order issue and a front end that keeps the window full.
+\end{writeup}
+
+\fig{fig3_ooo_speedup.png}
+\begin{writeup}
+\textbf{Figure 3.} The speedup of out-of-order over in-order issue grows with width, from 1.01 to 2.92 for \bench{compress95} and from 1.07 to 1.55 for \bench{go}. At $W=1$ both machines issue at most one instruction per cycle, so reordering can only help when the oldest instruction is stuck; \bench{go} gains more there (7\% against 0.7\%), most likely because an out-of-order machine can execute a branch past a stalled older instruction and so discovers a misprediction earlier, and \bench{go} mispredicts about 1.6 times as often (28.1 against 18.0 per 1000 instructions). At larger widths the out-of-order machine fills the extra issue slots with independent instructions from its window, while the in-order machine cannot use them. \bench{compress95} gains much more because its instructions arrive without interruption (IL1 miss rate 0.01\%), so its window holds 22--31 candidates; \bench{go}'s window is nearly empty. Width and out-of-order issue are complements: each is worth little without the other.
+\end{writeup}
+
+\subsection*{Discussion}
+\q{(a) Does the measured IPC double when $W$ doubles? Where do the curves flatten, and what limits them?}
+No. Each doubling multiplies \bench{compress95}'s out-of-order IPC by 1.79, 1.54 and 1.22, and \bench{go}'s by 1.40, 1.22 and 1.11. As a fraction of the peak IPC ($=W$), \bench{compress95} falls from 68\% at $W=1$ to 28\% at $W=8$, and \bench{go} from 55\% to 13\%. \bench{go} flattens from $W=2$ onward; \bench{compress95} bends at $W=8$.
+\begin{itemize}
+\item \bench{go} is limited by \emph{instruction-cache misses and branches}. Its IL1 misses on about 6\% of fetches (one miss every 11--12 instructions), and each stops fetch for at least 6 cycles; it also mispredicts once every 36 instructions. Its RUU is full in under 4.2\% of cycles and holds about 6--12 of 64 entries, so a wider back end has nothing to issue. Functional units are not the limit, since they were scaled with $W$.
+\item \bench{compress95} is limited by \emph{branches, data dependences and data-cache misses}. With perfect prediction the same 8-wide machine reaches IPC 3.92 instead of 2.28 (extra runs, Part~5d), so mispredictions cost 42\% at $W=8$. Fetch also stops at the first taken branch each cycle: the not-taken predictor is right only 28.4\% of the time, so about 72\% of branches are taken, i.e.\ one taken branch every $5.6/0.72 \approx 7.8$ instructions, fewer than 8. Its DL1 misses (17--19 per 1000 instructions) make dependent instructions wait, and the rest of the gap is true data dependence between instructions.
+\end{itemize}
+
+\q{(b) Why does out-of-order issue gain more at large $W$ than at $W=1$?}
+At $W=1$ both machines issue one instruction per cycle, so the out-of-order machine wins only in cycles where the oldest instruction is stuck: speedup 1.007 for \bench{compress95} and 1.067 for \bench{go}. With $W>1$ there are extra issue slots every cycle. The in-order machine can fill them only with consecutive instructions that are all ready, which is rare because neighbouring instructions usually depend on each other; its IPC stays below 0.8 for \bench{compress95} at every width. The out-of-order machine searches its 64-entry window and nearly always finds independent work, so its advantage grows with the number of slots: 1.61, 2.39 and 2.92 for \bench{compress95} at $W=2,4,8$.
+
+\q{(c) Which benchmark has more instruction-level parallelism?}
+\bench{compress95}. At $W=8$ its out-of-order IPC is 2.28 against 1.05; from $W=1$ to $W=8$ its IPC scales 3.4$\times$ against 1.9$\times$; its out-of-order speedup at $W=8$ is 2.92 against 1.55; and its RUU holds 31.5 instructions in flight against 12.4. With perfect branch prediction at $W=8$ the gap widens to 3.92 against 1.29. For \bench{go} these figures measure the parallelism the machine can reach rather than what the program contains, because its window is starved by instruction-cache misses.
+
+% ----------------------------------------------------------------------------- part 3
+\section{Part 3 --- Instruction window (RUU) size}
+
+The 12 runs keep the default width of 4 and set \texttt{-ruu:size} to 4, 8, 16, 32, 64, 128 with \texttt{-lsq:size} at half of it. Files: \texttt{<bench>\_P3\_ruu<N>.txt}.
+
+\begin{table}[H]\centering\small
+\caption{IPC, average RUU occupancy (\st{ruu_occupancy}) and fraction of cycles with the RUU full (\st{ruu_full}).}\label{tab:p3}
+\input{tables/p3_ruu.tex}
+\end{table}
+
+\fig{fig4_ipc_vs_ruu.png}
+\begin{writeup}
+\textbf{Figure 4.} IPC rises steeply up to 16--32 entries and is almost flat after that. From 4 to 32 entries \bench{compress95} goes from 0.86 to 1.84 (+113\%) and \bench{go} from 0.68 to 0.94 (+38\%); from 32 to 128 entries they gain only 1.9\% and 0.5\%. A 4-entry RUU on a 4-wide machine holds a single cycle of fetched instructions, so almost nothing can be reordered. Each doubling then lets more independent instructions pass a stalled one, until the window is larger than the useful work available: beyond that point it is filled only up to the next mispredicted branch, or (for \bench{go}) it simply empties during instruction-cache misses. \bench{compress95} is about three times more sensitive because it has more parallelism to expose. For a 4-wide machine, about 32 entries (eight times the width) is where a larger window stops paying.
+\end{writeup}
+
+\fig[0.95]{fig5_ruu_occupancy.png}
+\begin{writeup}
+\textbf{Figure 5.} Average occupancy follows the RUU size while the window is small and then falls away from it: \bench{compress95} uses 84\% of a 4-entry RUU (3.4 entries) but only 22\% of a 128-entry one (27.6 entries); \bench{go} uses 68\% of 4 entries and just 7\% of 128 (9.5 entries). The fraction of cycles with a full RUU falls from 66.3\% to 1.0\% for \bench{compress95} and from 51.4\% to 0.1\% for \bench{go}. A full RUU stops dispatch, so the IPC gain of Figure~4 follows this curve: from 16 to 32 entries \bench{compress95}'s full cycles drop from 51.2\% to 18.3\% and its IPC rises 7.2\%. \bench{go} never fills a large window because it has an instruction-cache miss every 11--12 instructions, and during each miss the back end drains the RUU faster than fetch can refill it. A window can only be as full as the front end keeps it.
+\end{writeup}
+
+\subsection*{Discussion}
+\q{(a) At what size does a bigger window stop paying off?}
+At 32 entries for \bench{compress95} and between 16 and 32 for \bench{go}. \bench{compress95} gains 7.2\% from 16 to 32 entries and 1.4\% from 32 to 64; \bench{go} gains 3.5\% and then 0.4\%. The occupancy graph shows why: at 32 entries \bench{compress95} holds 18.8 instructions on average and is full in 18.3\% of cycles; doubling to 64 raises the average only to 24.2, and the RUU is then full in just 3.9\% of cycles, so most added entries stay empty. \bench{go} holds 8.3 instructions at 32 entries and is full in 5.9\% of cycles, so even this window is larger than it can use.
+
+\q{(b) Why does a larger window hide cache-miss latency, and why do mispredictions limit the benefit?}
+While a load waits for a missing block, an out-of-order processor keeps fetching and executing later instructions that do not depend on it; they wait in the RUU to commit, so the window must hold everything fetched during the miss. A 6-cycle L2 access on a 4-wide machine needs about $6\times 4 = 24$ entries, which matches the saturation at 32. The benefit is limited because instructions behind a mispredicted branch are wrong-path work that is thrown away. \bench{compress95} has a branch every 5.6 instructions and predicts 89.9\% of them correctly, so the chance that all 11.4 branches in a 64-entry window are predicted correctly is $0.899^{11.4} \approx 30\%$; for \bench{go} (a branch every 6.8 instructions, 81.0\% correct) it is $0.810^{9.4} \approx 14\%$. For a 128-entry window the figures are 9\% and 2\%. Beyond 32--64 entries, a larger window would mostly hold instructions that will be squashed.
+
+\q{(c) $W=8$ with a 16-entry RUU, or $W=4$ with a 64-entry RUU?}
+\begin{table}[H]\centering\small
+\caption{The two options (extra run \texttt{<bench>\_P3c\_w8\_ruu16.txt}; the second row is \texttt{<bench>\_P3\_ruu64.txt}).}\label{tab:p3c}
+\input{tables/p3c_choice.tex}
+\end{table}
+The 8-wide machine with 16 entries is slightly faster for both: \bench{compress95} 1.883 against 1.863 (+1.1\%) and \bench{go} 0.980 against 0.942 (+4.0\%), a 2.5\% higher geometric mean. \bench{go} gains more because a wider fetch refills the pipeline faster after each instruction-cache miss, which is its main stall. But the wide machine is unbalanced: its RUU is full in 64.5\% of cycles for \bench{compress95}, so its extra width is mostly idle (with 64 entries the same 8-wide machine reaches 2.28, Part~2). We would choose \textbf{$W=8$ with the 16-entry RUU}, because it is faster on both programs and its weakness (the small window) is the cheap one to fix: in the Part~6 cost model 16 more RUU entries cost only 4 units, while doubling the width costs 16. It is also slightly more expensive (36 against 32 units in the Part~6 model). Our Part~6 design follows this reasoning and pairs $W=8$ with a 64-entry RUU.
+
+% ----------------------------------------------------------------------------- part 4
+\section{Part 4 --- Memory hierarchy}
+
+Files: \texttt{<bench>\_P4a\_dl1\_<size>.txt}, \texttt{<bench>\_P4b\_bsize<N>.txt}, \texttt{<bench>\_P4c\_memlat<L>\_L2.txt} and \texttt{<bench>\_P4c\_memlat<L>\_noL2.txt}. Miss rates in the tables and graphs are computed as \st{dl1.misses}/\st{dl1.accesses}, because the printed \st{dl1.miss_rate} has only four decimals.
+
+\begin{table}[H]\centering\small
+\caption{(a) L1 data-cache capacity (4-way, 32-byte blocks, LRU).}\label{tab:p4a}
+\input{tables/p4a_capacity.tex}
+\end{table}
+
+\fig[0.95]{fig6_dl1_capacity.png}
+\begin{writeup}
+\textbf{Figure 6.} From 1~KB to 64~KB the miss rate falls from 9.45\% to 2.68\% for \bench{compress95} and from 26.41\% to 0.17\% for \bench{go}, while IPC rises only from 1.601 to 1.775 (+10.9\%) and from 0.805 to 0.921 (+14.4\%). \bench{go}'s data fits once the cache reaches 16~KB (0.94\% misses), so 16 to 64~KB adds only 1.5\%; \bench{compress95} keeps improving (+3.6\% from 16 to 64~KB) because its hash table is far larger than any of these caches. IPC moves little because a DL1 miss that hits in the L2 costs only 6 cycles and the out-of-order core overlaps much of it: dividing the change in CPI by the change in misses per instruction gives 2.4 cycles per miss for \bench{compress95} and 1.9 for \bench{go}, not 6. With an L2 behind it the L1 data cache can be small: 4~KB keeps 96.5\% (\bench{compress95}) and 96.3\% (\bench{go}) of the 16~KB IPC, which we use in Part~6.
+\end{writeup}
+
+\begin{table}[H]\centering\small
+\caption{(b) L1 data-cache block size (16~KB, 4-way, LRU).}\label{tab:p4b}
+\input{tables/p4b_blocksize.tex}
+\end{table}
+
+\fig[0.95]{fig7_dl1_blocksize.png}
+\begin{writeup}
+\textbf{Figure 7.} The two programs react differently. For \bench{compress95} larger blocks always help: the miss rate falls from 7.79\% (8~B) to 4.31\% (64~B), and IPC rises from 1.701 to 1.7145. For \bench{go} the miss rate is lowest at 32~B (0.94\%) and \emph{rises} again at 64~B (1.20\%, 28\% more misses), while IPC stays at 0.905--0.907. \bench{compress95} reads its input text sequentially, so a bigger block brings in bytes that will be used next (spatial locality), but each doubling helps less (27\%, 17\%, 8\% fewer misses) because its hash-table accesses are random. \bench{go}'s data is small and scattered; at a fixed 16~KB, 64-byte blocks leave only 256 blocks, so useful data is evicted to make room for unused neighbours. IPC barely changes for either program because each DL1 miss costs only about two cycles here. The best block size depends on the program's locality, and a larger block is not automatically better.
+\end{writeup}
+
+\begin{table}[H]\centering\small
+\caption{(c) CPI against main-memory latency (\texttt{-mem:lat <L> 2}), with the default L2 and with \texttt{-cache:dl2 none -cache:il2 none}. The slope is taken between 25 and 200 cycles.}\label{tab:p4c}
+\input{tables/p4c_memlat.tex}
+\end{table}
+
+\fig[0.95]{fig8_cpi_vs_memlat.png}
+\begin{writeup}
+\textbf{Figure 8.} CPI grows linearly with memory latency in all four cases, and the L2 sets the slope. From 25 to 200 cycles \bench{compress95} goes from 0.59 to 0.71 with the L2 and from 0.78 to 2.32 without it; \bench{go} goes from 1.11 to 1.35 with the L2 and from 3.13 to 17.68 without it. The slope follows the number of misses that reach main memory: without an L2, \bench{go} sends 90.1 misses per 1000 instructions to memory and \bench{compress95} 17.6. \bench{go} exposes about 92\% of that latency (8.3 CPI per 100 cycles, against $90.1/1000 \times 100 = 9.0$ if fully exposed), while \bench{compress95} exposes only about 50\% (0.88 against 1.76). The difference is the kind of miss: 97\% of \bench{go}'s misses are \emph{instruction} misses, which stop fetch so nothing can overlap them, whereas \bench{compress95}'s are \emph{data} misses, which the out-of-order core partly hides. The slower the memory, the more an L2 is worth, especially for programs with large code.
+\end{writeup}
+
+\subsection*{Discussion}
+\q{(a) Classify the misses as compulsory, capacity or conflict.}
+We made five extra runs per benchmark (\texttt{<bench>\_P4d\_*.txt}): a fully-associative DL1 of each capacity (\texttt{dl1:1:32:<N>:l}), which has no conflict misses, and a 16~MB cache (\texttt{dl1:131072:32:4:l}) that never needs to evict, so all its misses are first touches. Then compulsory = misses of the 16~MB cache; capacity = fully-associative misses $-$ compulsory; conflict = 4-way misses $-$ fully-associative misses.
+\begin{table}[H]\centering\small
+\caption{3C classification of the DL1 misses in Figure~6. \dag~The fully-associative 64~KB cache misses slightly \emph{more} than the 4-way one: with LRU replacement, full associativity is not guaranteed to be better (an LRU anomaly), so \bench{go}'s conflict misses at 64~KB are effectively zero.}\label{tab:3c}
+\input{tables/p4a_3c.tex}
+\end{table}
+For \bench{compress95}, \emph{capacity misses dominate at every size} (92--95\%). Its compulsory misses alone are 20.3 thousand blocks, i.e.\ about 650~KB of data touched, ten times the largest cache tried, so the miss rate keeps falling steadily as capacity grows and never levels off. For \bench{go}, capacity misses dominate at 1~KB (96\%), and the steep fall to 16~KB is its working set coming to fit; at 4--16~KB \emph{conflict} misses become important (22\% and 39\%), because \bench{go}'s small data structures map onto the same sets. By 64~KB almost all of \bench{go}'s remaining misses are compulsory or capacity. Compulsory misses are few for both (20.3 and 11.6 thousand) and set the floor.
+
+\q{(b) Explain the block-size graph. Is the block size with the lowest miss rate also the one with the highest IPC?}
+A larger block exploits spatial locality, since one miss also brings in neighbouring bytes; against this, at a fixed capacity it leaves fewer blocks, which raises capacity and conflict misses, and it normally takes longer to transfer. For \bench{compress95} spatial locality wins at every size, and the 64-byte block has the lowest miss rate (4.31\%); it also has the highest IPC, tied with 32~B at 1.7145 (the 8\% fewer misses are worth almost nothing because each DL1 miss costs about 2 cycles here). For \bench{go} the 32-byte block has both the lowest miss rate (0.94\%) and the highest IPC (0.9070); 64-byte blocks lose because the cache then holds too few blocks. So in our runs the two optima coincide, but the IPC differences are below 1\%: with a 6-cycle L2 behind the L1, block size matters very little. In this simulator the L1 block arrives from the L2 in the same time whatever its size, so the transfer cost of a large block does not show up.
+
+\q{(c) How much CPI does each extra 100 cycles of memory latency cost, and what is the L2 worth?}
+From Table~\ref{tab:p4c}: with the L2, 100 extra cycles cost \textbf{0.07 CPI for \bench{compress95}} and \textbf{0.14 CPI for \bench{go}}; without it they cost \textbf{0.88} and \textbf{8.31}. The L2 cuts the sensitivity to memory latency by a factor of 12.9 for \bench{compress95} and 60 for \bench{go}. It does so by absorbing most L1 misses: \bench{go} has 90.3 L1 misses per 1000 instructions but only 1.6 of them miss in the L2; for \bench{compress95}, 17.6 become 2.6. At a 200-cycle memory, removing the L2 makes \bench{compress95} 3.3 times slower and \bench{go} 13.1 times slower; even at 25 cycles it costs 1.3$\times$ and 2.8$\times$. The L2 turns a penalty of tens to hundreds of cycles into 6 cycles for 98\% of \bench{go}'s misses, and its value grows with memory latency.
+
+\q{(d) Which misses cause the damage when the L2 is removed?}
+For \bench{go} it is the \emph{instruction} misses: its IL1 miss rate is 6.28\% against a DL1 miss rate of 0.94\%, i.e.\ 87.2 instruction misses and 2.9 data misses per 1000 instructions, so 97\% of the misses that now go to memory are instruction misses. The 16~KB direct-mapped IL1 holds only 2048 instructions, far less than \bench{go}'s game engine, and an instruction miss stops fetch so the window empties. For \bench{compress95} it is the \emph{data} misses: IL1 0.01\% (0.16 per 1000) against DL1 4.71\% (17.4 per 1000), so 99\% of its memory traffic is data. Those are partly overlapped by the out-of-order core, which is why \bench{compress95} slows down far less.
+
+\q{(e) Were the Part 1 predictions about cache sensitivity correct?}
+Partly. The twist we predicted was right: removing the L2 hurts \bench{go} much more (13.1$\times$ against 3.3$\times$), because of its instruction misses. Block size also affects \bench{compress95} more, as predicted (+0.8\% against no change). But we expected \bench{compress95} to be the more sensitive program to DL1 \emph{capacity}, and over the whole range 1--64~KB \bench{go} is more sensitive (+14.4\% against +10.9\%, and 0.156 against 0.061 CPI), because a 1~KB cache is far too small for even \bench{go}'s modest data (26\% misses). Only above 16~KB is \bench{compress95} more sensitive (+3.6\% against +1.5\% from 16 to 64~KB), because its working set is much larger.
+
+% ----------------------------------------------------------------------------- part 5
+\section{Part 5 --- Branch prediction}
+
+Files: \texttt{<bench>\_P5\_<predictor>.txt}. All other options are at their defaults ($W=4$, RUU 16).
+
+\begin{table}[H]\centering\small
+\caption{Direction accuracy (\st{bpred_dir_rate}), direction mispredictions per 1000 instructions (MPKI), IPC, and IPC relative to the perfect predictor.}\label{tab:p5}
+\input{tables/p5_bpred.tex}
+\end{table}
+
+\fig{fig9_bpred_accuracy.png}
+\begin{writeup}
+\textbf{Figure 9.} Accuracy ranges from 28\% to 93\% for \bench{compress95} and from 35\% to 82\% for \bench{go}. Static not-taken is right only 28.4\% and 35.0\% of the time, because most branches are taken (loop branches jump backwards). Bimodal reaches 89.9\% for \bench{compress95} at either size, and 79.0\% (512 entries) and 81.0\% (2048) for \bench{go}. The two-level GAg predictor is \emph{worse} than bimodal on both (84.0\% and 72.3\%), and the combined predictor is best on both (93.0\% and 81.6\%). \bench{go} is about 10 points below \bench{compress95} with every real predictor: its branches depend on the board position being evaluated, which changes from move to move, so their past behaviour predicts their future poorly. A predictor must be judged on the programs that will run: the more complex GAg design is the worse choice here.
+\end{writeup}
+
+\fig{fig10_bpred_ipc.png}
+\begin{writeup}
+\textbf{Figure 10.} With the not-taken predictor \bench{compress95} keeps only 38\% of its perfect-prediction IPC (0.85 of 2.23) and \bench{go} 63\% (0.68 of 1.07). The bimodal tables give 77\% and 84--85\%, GAg 70\% and 80\%, and the combined predictor 83\% and 85\%. IPC follows the number of mispredictions: dividing the CPI lost against perfect prediction by the mispredictions per instruction gives 5.7--7.6 cycles per misprediction for every real predictor on both programs (7.5 for \bench{compress95} and 6.1 for \bench{go} with the default bimodal). This is the 3-cycle restart penalty plus the time the branch waits in the window before it is resolved. \bench{compress95} loses a larger fraction although it mispredicts less, because the same 6--7 cycles are a bigger share of its CPI of 0.45 than of \bench{go}'s 0.93, which is dominated by instruction-cache misses. The faster and cleaner a program is, the more its performance depends on the branch predictor.
+\end{writeup}
+
+\subsection*{Discussion}
+\q{(a) How much IPC does static not-taken lose, and why so much on a 4-wide out-of-order machine?}
+It loses \textbf{61.9\%} for \bench{compress95} (2.235 to 0.852) and \textbf{37.0\%} for \bench{go} (1.072 to 0.675). It mispredicts 128 and 96 times per 1000 instructions, i.e.\ once every 7.8 and 10.4 instructions, and each misprediction costs about 5.7 cycles. A 4-wide out-of-order machine gets its speed from a window of future instructions, and here the window never holds more than a few useful ones before the next wrong guess; \bench{compress95} fetches 151 million instructions to commit 80 million, so almost half of the work is thrown away. \bench{go} loses less only because instruction-cache misses already take a large part of its time.
+
+\q{(b) Bimodal with 512 and with 2048 entries.}
+For \bench{compress95} there is no difference: 89.91\% against 89.92\% accuracy (1,448,824 against 1,448,073 mispredictions) and IPC 1.7144 against 1.7145. For \bench{go} the larger table raises accuracy from 78.96\% to 80.98\%, removes 9.6\% of the mispredictions (31.1 to 28.1 MPKI) and raises IPC by 1.2\%. The table is indexed by the low bits of the branch address, so two branches whose addresses share those bits use the same 2-bit counter (aliasing); if one is mostly taken and the other mostly not taken, each keeps undoing the other's training. \bench{compress95} is a small program whose time is spent in a few loops with far fewer than 512 active branches, so they do not collide. \bench{go} is a large program (its code does not fit in the 16~KB IL1) with many more active branches, so quadrupling the table separates some of them.
+
+\q{(c) MPKI of every real predictor; which is best, and why can GAg do worse than bimodal?}
+From Table~\ref{tab:p5}: for \bench{compress95} the MPKI is 127.8 (not-taken), 18.0 (both bimodal sizes), 28.5 (GAg) and 12.4 (combined); for \bench{go} it is 95.9, 31.1 (bimodal 512), 28.1 (bimodal 2048), 40.9 (GAg) and 27.2 (combined). \textbf{The combined predictor is best for both.} GAg (\texttt{-bpred:2lev 1 1024 8 0}) has one 8-bit global history register, and its 1024 counters are selected by those 8 history bits and only 2 bits of the branch address. Almost all branches therefore share the same counters, and a simply biased branch, which bimodal learns with one counter, is spread over up to 256 history patterns that must each be trained and that other branches keep disturbing. Global history helps only branches that are correlated with the branches just before them. The combined predictor runs both components and adds a table of 2-bit selector counters, indexed by branch address, that learns per branch which component has been right more often. In our runs it uses the bimodal component for 71\% of \bench{compress95}'s and 73\% of \bench{go}'s predictions, and GAg only where history helps, so it beats both.
+
+\q{(d) What does the best real predictor lose against perfect, and why does a wider, deeper machine lose more?}
+The combined predictor still loses \textbf{17.5\%} for \bench{compress95} (1.844 against 2.235) and \textbf{14.7\%} for \bench{go} (0.914 against 1.072). A wider, deeper machine loses more for three reasons: the cycles lost per misprediction are multiplied by more issue slots; a deeper window holds more wrong-path instructions and resolves the branch later; and, as other stalls shrink, mispredictions become a larger share of what remains. Two extra runs with perfect prediction on the narrowest and widest machines of Part~2 confirm this (\texttt{<bench>\_P5d\_w<W>\_perfect.txt}):
+\begin{table}[H]\centering\small
+\caption{IPC with the default bimodal predictor and with perfect prediction at $W=1$ and $W=8$ (RUU 64).}\label{tab:p5d}
+\input{tables/p5d_width.tex}
+\end{table}
+The share of IPC lost to mispredictions grows from 7.9\% at $W=1$ to 41.8\% at $W=8$ for \bench{compress95}, and from 12.4\% to 18.6\% for \bench{go}. \bench{go}'s loss grows less because its wide machine is held back mainly by instruction-cache misses: even with perfect prediction its 64-entry window holds only 12.3 instructions on average.
+
+\q{Check of the Part 1 prediction.}
+Half right. \bench{go} does mispredict more with every predictor (1.6 times as often with bimodal), and only \bench{go} benefits from a larger bimodal table. But measured in IPC, \bench{compress95} is the more sensitive program: the combined predictor gives it +7.6\% over the default bimodal against +0.8\% for \bench{go}, and not-taken costs it 62\% against 37\%. The reason is that \bench{compress95} has few other stalls, so branch mispredictions are a much larger part of what limits it.
+
+% ----------------------------------------------------------------------------- part 6
+\section{Part 6 --- Our processor design}
+
+\subsection*{(a) Final configuration, cost and performance}
+The final design is candidate \textbf{c18}. Its configuration file is \texttt{configs/final\_design.cfg} (the same options as \texttt{configs/P6\_c18\_W8\_R64\_I8\_D4\_L256\_comb.cfg}):
+\begin{lstlisting}
+-fetch:ifqsize 8
+-decode:width 8
+-issue:width 8
+-commit:width 8
+-res:ialu 8
+-res:memport 4
+-ruu:size 64
+-lsq:size 32
+-cache:il1 il1:8:128:8:l
+-cache:dl1 dl1:16:32:8:l
+-cache:dl2 ul2:256:128:8:l
+-cache:il2 dl2
+-bpred comb
+-issue:inorder false
+\end{lstlisting}
+It is run with \texttt{env -i \$SIM -max:inst 100000000 -config ../../configs/final\_design.cfg -redir:sim \ldots} followed by the benchmark command of Section~1. All other options (memory latency, cache latencies, \texttt{-res:imult}, FP units, BTB, RAS) are at their defaults.
+
+\begin{table}[H]\centering\small
+\caption{Cost of the final design, line by line, next to the default configuration.}\label{tab:cost}
+\begin{tabular}{l l r l r}
+\toprule
+Component & Final design & Cost & Default & Cost \\
+\midrule
+Width ($4W$) & $W=8$ (\texttt{ialu} 8, \texttt{memport} 4) & 32 & $W=4$ & 16 \\
+RUU (0.25 per entry) & 64 entries, LSQ 32 & 16 & 16 entries, LSQ 8 & 4 \\
+L1 I-cache (1 per KB) & \texttt{il1:8:128:8:l} = 8 KB & 8 & \texttt{il1:512:32:1:l} = 16 KB & 16 \\
+L1 D-cache (1 per KB) & \texttt{dl1:16:32:8:l} = 4 KB & 4 & \texttt{dl1:128:32:4:l} = 16 KB & 16 \\
+Unified L2 (0.125 per KB) & \texttt{ul2:256:128:8:l} = 256 KB & 32 & \texttt{ul2:1024:64:4:l} = 256 KB & 32 \\
+Branch predictor & combined, default sizes & 6 & bimodal, 2048 entries & 2 \\
+Issue & out-of-order & 0 & out-of-order & 0 \\
+\midrule
+\textbf{Total} & & \textbf{98} & & \textbf{86} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{IPC with \texttt{-max:inst 100000000} (files \texttt{<bench>\_P6\_c01\_*.txt} and \texttt{<bench>\_P6\_c18\_*.txt}).}\label{tab:final}
+\begin{tabular}{l r rrr}
+\toprule
+Configuration & Cost & \bench{compress95} IPC & \bench{go} IPC & Geometric mean \\
+\midrule
+Default (c01) & 86 & 1.7145 & 0.9070 & 1.2470 \\
+\textbf{Final design (c18)} & \textbf{98} & \textbf{2.2830} & \textbf{1.4350} & \textbf{1.8100} \\
+\midrule
+Improvement & & +33.2\% & +58.2\% & +45.1\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\subsection*{(b) The path: candidate designs}
+We simulated 23 designs on both benchmarks, all within the budget. Costs are computed by \texttt{scripts/make\_p6\_configs.py}, which also writes each \texttt{.cfg} file with its cost in the header; results are in \texttt{data/p6\_results.csv}. Cache geometry is given as sets:block:associativity; rules in the table separate the three rounds.
+
+{\footnotesize\setlength{\tabcolsep}{2.6pt}
+\input{tables/p6_candidates.tex}
+}
+
+\begin{enumerate}
+\item \textbf{Round 1 (c01--c12): where does money help most?} Re-shaping the IL1 and L2 at no cost (c02, c03) lifts \bench{go} from 0.907 to 1.190 and 1.297, because larger instruction blocks bring in more of \bench{go}'s code per miss. Adding RUU 32 and the combined predictor (c04) lifts \bench{compress95} to 1.90. Going to $W=8$ is the largest single gain (c05, c06: 1.79--1.80). Shrinking the L2 to pay for it is the worst move: 128~KB (c07) drops the score to 1.66 and 64~KB (c08) to 1.55.
+\item \textbf{Round 2 (c13--c17, c19): how to split the L1 budget at $W=8$.} A 16~KB IL1 helps \bench{go}, but in a 100-unit budget it forces a smaller RUU, DL1 or predictor, and none of these combinations beats c06. 64-byte DL1 blocks (c16, c19) and 256-byte L2 blocks (c17) are worse. A design with 256-byte IL1 blocks could not run at all: the simulator stopped with ``access spans block'', because an L1 block may not be larger than the L2 block; it is not counted.
+\item \textbf{Round 3 (c18, c20--c23): fine-tuning.} Making the 4~KB DL1 8-way at no cost (c18) removes conflict misses for \bench{go} (DL1 miss rate 7.64\% to 6.76\%) and gives the best design, 1.810. The best 100-unit designs (c22, c23) reach 1.807 and 1.809 by trading the combined predictor for a larger DL1 or IL1.
+\end{enumerate}
+
+\fig[0.98]{fig11_cost_vs_ipc.png}
+\begin{writeup}
+\textbf{Figure 11.} Geometric-mean IPC ranges from 1.25 to 1.81 across the 23 designs, and cost alone explains little: at 86 units the designs span 1.25 to 1.66, and at 98 units 1.74 to 1.81. The default configuration (1.247 at 86 units) is beaten by 19\% at the same cost just by re-shaping its caches (c03, 1.487), and by 33\% at the same cost by an 8-wide machine that shrinks the L2 (c07, 1.662). The large step, to about 1.8, comes from spending on width and window while keeping a 256~KB L2. Among the best designs the differences are small: the top six are within 0.6\% of each other (1.7995 to 1.8100), all 8-wide with a 256~KB L2, differing only in how the remaining units are split between the L1 caches, the RUU and the predictor. \bench{compress95} drives the core choices and \bench{go} the cache choices, so the budget must be divided between the two.
+\end{writeup}
+
+\subsection*{(c) Justification}
+\textbf{The two programs need different things, and the geometric mean rewards helping both.} \bench{compress95} has high instruction-level parallelism and is limited by the core and by branches (Parts 2, 3, 5). \bench{go} is limited by its instruction cache and needs the L2 (Part~4). So we spent the core budget for \bench{compress95} and shaped the caches for \bench{go}.
+
+\textbf{Width 8 and a 64-entry RUU (48 units, up from 20).} Part~2 showed that going from $W=4$ to $W=8$ (with RUU 64) gives \bench{compress95} +22\% (1.86 to 2.28) and \bench{go} +11\%. Part~3 showed that a 4-wide machine saturates at about 32 entries, eight times its width, so an 8-wide machine needs about 64: with RUU 32 (c05) \bench{compress95} reaches 2.21, with 64 (c06) 2.28. Part~3(c) showed that width without window is wasted (RUU full in 64.5\% of cycles with 16 entries).
+
+\textbf{Combined predictor (6 units, up from 2).} Part~5 showed it is the best real predictor for both programs, worth +7.6\% to \bench{compress95}, and that a wide machine loses the most to mispredictions (41.8\% of \bench{compress95}'s IPC at $W=8$ with bimodal). With the same core, replacing it by a 4096-entry bimodal (c10) drops the score from 1.803 to 1.753.
+
+\textbf{Keep the 256~KB L2 (32 units).} Part~4(c) showed that the L2 absorbs 98\% of \bench{go}'s L1 misses and that without it each instruction miss is exposed almost fully. Every design that reduced it lost: 128~KB (c07) and 64~KB (c08) cost 8\% and 14\% against the best design at the same width.
+
+\textbf{What we gave up: L1 capacity (12 units, down from 32).} Part~4(a) showed that with an L2 behind it the DL1 can be small: 4~KB keeps about 96\% of the 16~KB IPC because a data miss costs only about 2 cycles. \bench{compress95}'s DL1 miss rate rises from 4.70\% to 6.97\%, which is the price. The IL1 went from 16 to 8~KB, but its miss rate for \bench{go} \emph{fell} from 6.28\% to 1.47\%, because we changed its shape: 128-byte blocks hold 16 instructions instead of 4, so one miss brings in the code that runs next (the spatial-locality argument of Part~4(b) applied to instructions), and 8 ways remove the conflicts of the direct-mapped default. The 8-way DL1 does the same for \bench{go}'s data (Part~4(a) found 22--39\% conflict misses at 4--16~KB). Shrinking the IL1 further, to 4~KB (c11), costs \bench{go} 4.5\% and loses overall.
+
+\textbf{Two limits of this result.} First, block size and associativity are free in the cost model and the simulator keeps cache hit latencies fixed, so 128-byte blocks and 8-way caches cost nothing here; in real hardware they would lengthen the hit time and the block transfer, and a less extreme geometry would probably win. Second, 2 of the 100 units are unused: cache capacities must be powers of two, and the obvious 2-unit upgrades (an 8~KB DL1 with the combined predictor, 102 units) do not fit.
+
+% ----------------------------------------------------------------------------- appendix
+\section*{Appendix: files in the submission}
+\begin{tabular}{@{}p{0.34\linewidth}p{0.62\linewidth}@{}}
+\toprule
+\texttt{scripts/run\_all.sh} & batch script for all runs of Parts 2--6 (\texttt{./scripts/run\_all.sh p3} runs one part) \\
+\texttt{scripts/make\_p6\_configs.py} & candidate designs of Part~6: computes costs, writes the \texttt{.cfg} files \\
+\texttt{scripts/extract\_stats.py} & raw outputs $\rightarrow$ \texttt{data/all\_runs.csv} \\
+\texttt{scripts/make\_graphs.py} & all graphs, and \texttt{data/p6\_results.csv} \\
+\texttt{scripts/make\_report\_tables.py} & the tables of this report \\
+\texttt{configs/} & \texttt{default.cfg}, the 23 \texttt{P6\_*.cfg} files, \texttt{final\_design.cfg} \\
+\texttt{results/} & 136 unedited \texttt{-redir:sim} output files and \texttt{P1\_diff\_log.txt} \\
+\texttt{data/} & \texttt{all\_runs.csv} (one row per run), \texttt{p6\_candidates.csv}, \texttt{p6\_results.csv} \\
+\texttt{graphs/} & the 11 figures as PNG files \\
+\bottomrule
+\end{tabular}
+
+\end{document}
